@@ -135,27 +135,55 @@ function crewSkillSet(refCrew) {
   return set;
 }
 /* Reparto automático de una estación: equilibra minutos de referencia entre los puestos */
-function stdAutoAssign(stId, refCrew) {
-  const acts = stdActivities(stId);
-  const skillsOf = ps => { const w = refCrew && workerById((refCrew.members || [])[POS.indexOf(ps)]); return new Set(w ? w.skills || [] : []); };
-  const crewSkills = crewSkillSet(refCrew);
+/* Especialidades de cada puesto: las que tienen TODOS los integrantes de ese puesto en todas las cuadrillas */
+function positionSkills() {
   syncPos();
-  const std = {};
-  const load = zeroPos();
-  acts.filter(a => a.sup.length).forEach(a => { std[a.k] = a.all; }); // tareas de apoyo: se respetan
-  acts.filter(a => !a.sup.length).filter(a => !crewSkills.size || [...a.skills].some(k => crewSkills.has(k)))
-    .sort((a, b) => b.min - a.min || a.ord - b.ord)
-    .forEach(a => {
-      const has = ps => [...a.skills].some(k => skillsOf(ps).has(k));
-      const ranked = POS.slice().sort((x, y) => (has(y) - has(x)) || (load[x] - load[y]) || x.localeCompare(y));
-      const pick = ranked.slice(0, a.cmin).sort();
-      std[a.k] = pick;
-      pick.forEach(p => { load[p] += a.min / pick.length; });
-    });
-  S.stdPos = S.stdPos || {};
-  S.stdPos[stId] = std;
-  return Object.keys(std).length;
+  const out = {};
+  POS.forEach((ps, k) => {
+    const sets = (S.crews || []).map(c => workerById((c.members || [])[k])).filter(Boolean).map(w => new Set(w.skills || []));
+    out[ps] = sets.length ? [...sets[0]].filter(x => sets.every(st => st.has(x))) : [];
+  });
+  return out;
 }
+/* Reparto equilibrado de la plantilla estándar.
+   - Respeta las actividades de apoyo (Planta o designadas) y precarga al puesto del designado con lo que hace para todas las cuadrillas.
+   - Solo asigna a un puesto si todos sus integrantes tienen la especialidad (soldadura a soldadores, montaje a quien hace paneleado).
+   - Equilibra la carga total de cada persona del módulo estándar y, como segundo criterio, reparte dentro de cada estación.
+   Si se indica una estación, solo se rehace esa y el resto cuenta como carga ya asignada. */
+function stdBalance(onlySt) {
+  syncPos();
+  const psk = positionSkills();
+  const nCrews = Math.max(1, (S.crews || []).length);
+  const load = zeroPos(), stl = {};
+  const posOfWorker = id => { for (const c of S.crews || []) { const k = (c.members || []).indexOf(id); if (k >= 0) return POS[k]; } return null; };
+  const add = (p, st, m) => { load[p] += m; stl[st + p] = (stl[st + p] || 0) + m; };
+  const pre = zeroPos();
+  const work = [];
+  S.stdPos = S.stdPos || {};
+  const tr = timeRef();
+  S.stations.forEach(st => stdActivities(st.id, tr).forEach(a => {
+    if (a.sup.length) { // apoyo: el designado que es de una cuadrilla carga con lo de todas
+      a.sup.filter(x => x[0] === '@').forEach(x => { const p = posOfWorker(x.slice(1)); if (p) pre[p] = Math.max(pre[p], 0) + a.min * nCrews / Math.max(1, a.all.length); });
+      a.pos.forEach(p => add(p, st.id, a.min / Math.max(1, a.all.length)));
+      return;
+    }
+    if (onlySt && st.id !== onlySt) { a.pos.forEach(p => add(p, st.id, a.min / a.pos.length)); return; }
+    work.push({ st: st.id, a });
+  }));
+  POS.forEach(p => { load[p] += pre[p]; });
+  let done = 0; const skipped = [];
+  work.sort((x, y) => y.a.min - x.a.min || x.a.ord - y.a.ord).forEach(({ st, a }) => {
+    const elig = POS.filter(p => [...a.skills].some(k => psk[p].includes(k)));
+    const map = S.stdPos[st] || (S.stdPos[st] = {});
+    if (!elig.length) { delete map[a.k]; skipped.push(a.name); return; }
+    const k = Math.min(a.cmin, elig.length);
+    const pick = elig.slice().sort((x, y) => (load[x] + 0.5 * (stl[st + x] || 0)) - (load[y] + 0.5 * (stl[st + y] || 0)) || x.localeCompare(y)).slice(0, k).sort();
+    map[a.k] = pick; done++;
+    pick.forEach(p => add(p, st, a.min / k));
+  });
+  return { done, skipped, load };
+}
+function stdAutoAssign(stId) { return stdBalance(stId); }
 
 function slotClock(s) {
   const d = R.cal.dayOfSlot(s);
@@ -388,7 +416,7 @@ function crewStationView() {
   const controls = `<div class="flex flex-wrap items-end gap-4 mb-4 no-print">
     <label class="text-sm text-ink-2" for="stdSt">Estación<select id="stdSt" class="fld mt-1 w-80 max-w-full" data-ui="stdStation">${stOpts}</select></label>
     <label class="text-sm text-ink-2" for="stdRef">Ver con los nombres de<select id="stdRef" class="fld mt-1 w-56" data-ui="crewRef">${S.crews.length ? S.crews.map(c => `<option value="${esc(c.id)}" ${ref && c.id === ref.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('') : '<option value="">Sin cuadrillas (puestos genéricos)</option>'}</select></label>
-    <div class="ml-auto flex flex-wrap gap-2">${btn('Repartir esta estación', 'std-auto', true, `title="Equilibra los minutos de referencia entre los ${POS.length} puestos, respeta la cantidad de operarios que pide cada actividad y prioriza al operario con la especialidad."`)}${btn('Repartir todas', 'std-auto-all', false, 'title="Aplica el reparto automático a todas las estaciones. Se puede deshacer."')}${btn('Quitar reparto', 'std-clear', false, L.assigned ? '' : 'disabled')}</div></div>`;
+    <div class="ml-auto flex flex-wrap gap-2">${btn('Repartir esta estación', 'std-auto', true, `title="Rehace solo esta estación equilibrando la carga total de cada operario. Soldadura solo a soldadores, montaje a quien hace paneleado; respeta las tareas de apoyo y designadas."`)}${btn('Equilibrar todo', 'std-auto-all', false, 'title="Reparte todas las estaciones equilibrando la carga total de cada operario, según la especialidad de cada puesto. Respeta las tareas de apoyo y designadas. Se puede deshacer."')}${btn('Quitar reparto', 'std-clear', false, L.assigned ? '' : 'disabled')}</div></div>`;
 
   const kpis = card(`<div class="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-line">
     ${kpiCell('Actividades de la estación', String(acts.length), `reunidas de ${new Set(acts.flatMap(a => a.models)).size} formatos`)}

@@ -868,15 +868,10 @@ document.addEventListener('click', e => {
       if (next.length) map[k] = next; else delete map[k];
       changed(true); break;
     }
-    case 'std-auto': {
-      const ref = S.crews.find(c => c.id === S.ui.crewRef) || S.crews[0] || null;
-      const n = stdAutoAssign(S.ui.stdStation, ref);
-      changed(true); toast(`${n} actividades de ${S.ui.stdStation} repartidas entre los ${crewSize()} puestos, para todos los formatos.`, snap); break;
-    }
-    case 'std-auto-all': {
-      const ref = S.crews.find(c => c.id === S.ui.crewRef) || S.crews[0] || null;
-      let n = 0; S.stations.forEach(st => { if (stdActivities(st.id).length) n += stdAutoAssign(st.id, ref); });
-      changed(true); toast(`${n} actividades repartidas en todas las estaciones.`, snap); break;
+    case 'std-auto': case 'std-auto-all': {
+      const r = stdBalance(act === 'std-auto' ? S.ui.stdStation : null);
+      changed(true);
+      toast(`${r.done} actividades equilibradas${act === 'std-auto' ? ' en ' + S.ui.stdStation : ' en todas las estaciones'}.${r.skipped.length ? ' Sin puesto con la especialidad: ' + r.skipped.slice(0, 3).join(', ') + (r.skipped.length > 3 ? '…' : '') + '.' : ''}`, snap); break;
     }
     case 'std-clear': {
       if (S.stdPos) delete S.stdPos[S.ui.stdStation];
