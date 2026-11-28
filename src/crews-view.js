@@ -185,21 +185,17 @@ function stdBalance(onlySt) {
 }
 function stdAutoAssign(stId) { return stdBalance(stId); }
 
-function slotClock(s) {
-  const d = R.cal.dayOfSlot(s);
+/* Reloj real del día: inicio de jornada + minutos efectivos, sumando el descanso cuando ya empezó.
+   Un inicio justo a la hora del descanso se corre al final del descanso; un fin justo ahí queda en esa hora. */
+function clockOf(effMin, isEnd) {
   const [h, mi] = String(S.calendar.startTime || '07:00').split(':').map(Number);
-  const tot = h * 60 + (mi || 0) + Math.round((s - d.slot0) * 60 / R.cal.Q);
-  return `${String(Math.floor(tot / 60) % 24).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
+  let t = h * 60 + (mi || 0) + effMin;
+  const bs = String(S.calendar.breakStart || ''), bm = +S.calendar.breakMin || 0;
+  if (bs && bm) { const [bh, bmi] = bs.split(':').map(Number); const b = bh * 60 + (bmi || 0); if (isEnd ? t > b : t >= b) t += bm; }
+  return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
-function slotClockEnd(e) {
-  const d = R.cal.dayOfSlot(e - 1);
-  if (e - 1 - d.slot0 + 1 >= d.slots) {
-    const [h, mi] = String(S.calendar.startTime || '07:00').split(':').map(Number);
-    const tot = h * 60 + (mi || 0) + d.hours * 60;
-    return `${String(Math.floor(tot / 60) % 24).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
-  }
-  return slotClock(e);
-}
+function slotClock(s) { const d = R.cal.dayOfSlot(s); return clockOf(Math.round((s - d.slot0) * 60 / R.cal.Q), false); }
+function slotClockEnd(e) { const d = R.cal.dayOfSlot(e - 1); return clockOf(Math.round((e - d.slot0) * 60 / R.cal.Q), true); }
 
 function yamaSvg(L, names, aria) {
   const Wc = 600, Hc = 340, ml = 52, mr = 92, mt = 20, mb = 52;

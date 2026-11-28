@@ -683,12 +683,18 @@ views.estaciones = () => {
 /* ---------- Datos: calendario ---------- */
 views.calendario = () => {
   const order = [1, 2, 3, 4, 5, 6, 0];
-  const hours = order.map(d => `<label class="text-sm text-ink-2" for="h${d}">${DOW[d]}<input id="h${d}" class="fld mt-1 num" type="number" min="0" max="24" step="1" value="${S.calendar.hours[d]}" data-path="calendar.hours.${d}" data-type="int"></label>`).join('');
+  const hours = order.map(d => `<label class="text-sm text-ink-2" for="h${d}">${DOW[d]}<input id="h${d}" class="fld mt-1 num" type="number" min="0" max="24" step="0.5" value="${S.calendar.hours[d]}" data-path="calendar.hours.${d}" data-type="num"></label>`).join('');
   return pageHead('Calendario', 'Define cuándo trabaja la planta. Los días con 0 horas o marcados como feriado no se programan y aparecen sombreados en el Gantt.')
     + `<div class="grid lg:grid-cols-2 gap-6 items-start">${card(`<div class="p-5 space-y-5">
       <label class="block text-sm text-ink-2" for="planNameIn">Nombre del plan<input id="planNameIn" class="fld mt-1" value="${esc(S.planName || '')}" data-path="planName"></label>
       <div class="flex flex-wrap gap-4"><label class="block text-sm text-ink-2" for="calStart">Inicio del programa<input id="calStart" class="fld mt-1 w-48" type="date" value="${esc(S.calendar.start)}" data-path="calendar.start"></label><label class="block text-sm text-ink-2" for="calTime">Inicio de la jornada<input id="calTime" class="fld mt-1 w-32" type="time" step="900" value="${esc(S.calendar.startTime || '07:00')}" data-path="calendar.startTime"></label></div>
-      <fieldset><legend class="text-sm font-semibold mb-2">Horas de trabajo por día</legend><div class="grid grid-cols-4 sm:grid-cols-7 gap-3">${hours}</div><p class="mt-2 text-xs text-ink-3">Total semanal: <span class="num font-medium text-ink-2">${weeklyHours()} h</span> por operario.</p></fieldset></div>`)}
+      <fieldset><legend class="text-sm font-semibold">Jornada efectiva y ritmo de trabajo</legend><p class="text-xs text-ink-3 mt-0.5 mb-3">Las horas de cada día son las efectivas (sin descansos). El descanso solo se usa para mostrar los horarios reales en las hojas diarias. El factor de actividad alarga cada tarea: duración = tiempo estándar ÷ factor.</p>
+        <div class="flex flex-wrap gap-4">
+          <label class="block text-sm text-ink-2" for="calFa">Factor de actividad<input id="calFa" class="fld mt-1 w-32 num" type="number" min="0.3" max="1" step="0.01" value="${esc(String(S.calendar.activity ?? 1))}" data-path="calendar.activity" data-type="num"><span class="block mt-1 text-xs text-ink-3">1 = sin ajuste</span></label>
+          <label class="block text-sm text-ink-2" for="calBrk">Inicio del descanso<input id="calBrk" class="fld mt-1 w-32" type="time" step="900" value="${esc(S.calendar.breakStart || '')}" data-path="calendar.breakStart"></label>
+          <label class="block text-sm text-ink-2" for="calBrkM">Duración del descanso (min)<input id="calBrkM" class="fld mt-1 w-32 num" type="number" min="0" max="240" step="15" value="${esc(String(S.calendar.breakMin ?? 0))}" data-path="calendar.breakMin" data-type="num"></label>
+        </div></fieldset>
+      <fieldset><legend class="text-sm font-semibold mb-2">Horas efectivas de trabajo por día</legend><div class="grid grid-cols-4 sm:grid-cols-7 gap-3">${hours}</div><p class="mt-2 text-xs text-ink-3">Total semanal: <span class="num font-medium text-ink-2">${weeklyHours()} h</span> por operario.</p></fieldset></div>`)}
       ${card(`<div class="p-5"><label class="block text-sm font-semibold" for="hol">Feriados y días sin actividad</label><p class="text-xs text-ink-3 mt-0.5 mb-2">Una fecha por línea, en formato AAAA-MM-DD.</p><textarea id="hol" rows="9" class="fld font-mono num" data-path="calendar.holidays" data-type="lines">${esc((S.calendar.holidays || []).join('\n'))}</textarea></div>`)}</div>`;
 };
 

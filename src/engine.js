@@ -119,7 +119,7 @@
       if (memo[id] != null) return memo[id];
       if (depth > 500) return 0;
       const t = byId[id];
-      const own = (+t.hh || 0) / Math.max(1, +t.cmax || 1) + (+t.wait || 0);
+      const own = (+t.hh || 0) / Math.max(1, +t.cmax || 1) + (+t.wait || 0); // peso posicional (relativo, no requiere factor)
       let m = 0;
       for (const s of succ[id]) m = Math.max(m, w(s, depth + 1));
       return (memo[id] = own + m);
@@ -132,6 +132,7 @@
   function schedule(S, opts) {
     opts = opts || {};
     const MAX_DAYS = opts.maxDays || 540;
+    const FA = Math.min(1, Math.max(0.3, +(S.calendar || {}).activity || 1)); // factor de actividad de la planta
     const cal = makeCalendar(S.calendar, MAX_DAYS);
     const errors = [];
     const warnings = [];
@@ -196,7 +197,7 @@
         m.tasks.forEach((t, ti) => {
           const task = {
             key: `${unit.key}:${t.id}`, unit, tpl: t, order: ti,
-            hh: Math.max(0, +t.hh || 0), rem: Math.max(0, +t.hh || 0),
+            hh: Math.max(0, +t.hh || 0) / FA, rem: Math.max(0, +t.hh || 0) / FA, // tiempo estándar ÷ factor de actividad
             cmin: Math.max(1, Math.round(+t.cmin || 1)), cmax: Math.max(1, Math.round(+t.cmax || 1)),
             wait: Math.max(0, Math.round((+t.wait || 0) * Q)),
             st: stIdx[t.station], pw: pw[t.id] || 0,
