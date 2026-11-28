@@ -165,6 +165,7 @@
     if (st.channel) sb.removeChannel(st.channel);
     st.channel = sb.channel('planner-' + PLAN_ID)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'planner_plans', filter: `id=eq.${PLAN_ID}` }, payload => {
+        if (window.PlanCargaRefresh) window.PlanCargaRefresh();
         const v = payload.new && payload.new.version;
         if (!v || v <= st.version) return;
         if (Date.now() - st.ownWrite < 3000 && st.saving) return;
@@ -172,6 +173,9 @@
         st.version = v; writeCache(v, payload.new.data); API.replaceState(payload.new.data, { keepUi: true });
         API.toast('Otra persona actualizó el plan: ya ves la última versión.');
       })
+      // avance y asignaciones de ModulArq Procesos: recalcula la carga diaria
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'progress' }, () => { if (window.PlanCargaRefresh) window.PlanCargaRefresh(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => { if (window.PlanCargaRefresh) window.PlanCargaRefresh(); })
       .subscribe();
   }
 
@@ -180,7 +184,7 @@
     if (session && st.session && st.session.user.id === session.user.id && st.version != null) { st.session = session; return; }
     st.session = session;
     if (!session) {
-      st.profile = null; st.version = null; st.dirty = false; st.conflict = false;
+      st.profile = null; st.version = null; st.dirty = false; st.conflict = false; window.PlanCloudRPC = null;
       if (st.channel) { sb.removeChannel(st.channel); st.channel = null; }
       if (API.fromCloudCache() || document.body.classList.contains('cloud')) { dropCache(); location.reload(); return; }
       API.setReadOnly(false); renderAccount(); API.refreshStatus(); return;
@@ -193,6 +197,7 @@
       API.refreshStatus(); return;
     }
     API.notice('');
+    window.PlanCloudRPC = (fn, args) => sb.rpc(fn, args); // carga diaria (mq_plan_carga)
     API.setReadOnly(!isAdmin());
     await loadPlan(true);
     subscribe();

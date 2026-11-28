@@ -700,8 +700,9 @@ views.calendario = () => {
 
 /* ================= RENDER + RUTEO ================= */
 /*CREWS_VIEW*/
+/*DIARIA_VIEW*/
 
-const ROUTES = ['resumen', 'gantt', 'carga', 'equilibrado', 'proyectos', 'modelos', 'cuadrillas', 'operarios', 'estaciones', 'calendario'];
+const ROUTES = ['resumen', 'gantt', 'carga', 'diaria', 'equilibrado', 'proyectos', 'modelos', 'cuadrillas', 'operarios', 'estaciones', 'calendario'];
 function route() { const h = location.hash.slice(1); return ROUTES.includes(h) ? h : 'resumen'; }
 function render() {
   tips = [];
