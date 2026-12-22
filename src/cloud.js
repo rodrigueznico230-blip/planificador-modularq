@@ -25,7 +25,8 @@
 
   const st = {
     session: null, profile: null, version: null, dirty: false, saving: false,
-    timer: null, retry: null, lastSaved: null, channel: null, conflict: false, ownWrite: 0
+    timer: null, retry: null, lastSaved: null, channel: null, conflict: false, ownWrite: 0,
+    sync: { on: false, again: false, left: 0, stuck: 0, fails: 0, timer: null }
   };
   const isAdmin = () => st.profile && st.profile.role === 'admin';
   const isMember = () => st.profile && ['admin', 'operario'].includes(st.profile.role);
@@ -62,6 +63,8 @@
     if (st.conflict) setStatus('bad', 'Conflicto: otra persona guardó cambios');
     else if (st.saving) setStatus('busy', 'Guardando en la nube…');
     else if (st.dirty) setStatus(st.retry ? 'warn' : 'busy', st.retry ? 'Sin conexión: se reintentará' : 'Cambios por guardar…');
+    else if (st.sync.left) setStatus('busy', `Guardado. Actualizando Procesos: ${st.sync.left === 1 ? 'falta 1 paso' : `faltan ${st.sync.left} pasos`}`);
+    else if (st.sync.stuck) setStatus('warn', 'Guardado, con cambios sin pasar a Procesos');
     else setStatus('ok', st.lastSaved ? `Guardado en la nube a las ${st.lastSaved.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : 'Sincronizado con la nube');
     return true;
   });
@@ -147,8 +150,46 @@
     st.version = data[0].version; st.dirty = false; st.conflict = false; st.lastSaved = new Date();
     writeCache(st.version, plan);
     API.refreshStatus();
+    drainSync();
     // al reemplazar la versión de la nube, la base repone los datos que mandan desde Procesos: se vuelve a leer
     if (force === true) { dropCache(); await loadPlan(true); }
+  }
+  /* Los cambios del plan llegan a Procesos de a un paso (mq_sync_step), para no exigir de más a la base.
+     Si se cierra la pestaña, sigue la próxima vez que alguien abra cualquiera de las dos apps. */
+  const wait = ms => new Promise(ok => setTimeout(ok, ms));
+  async function drainSync() {
+    const q = st.sync;
+    if (!st.session || !isMember()) return;
+    if (q.on) { q.again = true; return; }
+    q.on = true; clearTimeout(q.timer);
+    const uid = st.session.user.id; let token = null, idle = 0;
+    try {
+      while (st.session && st.session.user.id === uid) {
+        const { data, error } = await sb.rpc('mq_sync_step', token ? { p_token: token } : {});
+        if (error) {
+          q.left = 0;
+          // la base todavía no tiene la función: sincroniza sola al guardar
+          if (error.code === 'PGRST202' || error.code === '42501') break;
+          // corte o demora: se espera cada vez más y no se insiste sin fin
+          if (++q.fails <= 4) q.timer = setTimeout(drainSync, 15000 * q.fails);
+          else q.stuck = Math.max(1, q.stuck);
+          break;
+        }
+        q.fails = 0; token = data.token || null; q.left = data.pendientes || 0;
+        if (q.stuck !== (data.detenidos || 0)) { q.stuck = data.detenidos || 0; if (q.stuck) showStuck(); }
+        API.refreshStatus();
+        if (!q.left) break;
+        idle = token ? 0 : idle + 1;
+        if (idle > 20) { q.left = 0; q.timer = setTimeout(drainSync, 60000); break; }
+        await wait(token ? 200 : 1500);
+      }
+    } finally {
+      q.on = false; API.refreshStatus();
+      if (q.again) { q.again = false; drainSync(); }
+    }
+  }
+  function showStuck() {
+    if (isAdmin()) API.notice(`<b>El plan está guardado, pero una parte no pasó a Procesos.</b> <button data-cloud="resync" class="font-semibold underline underline-offset-2">Reintentar</button>`);
   }
   async function flush() { clearTimeout(st.timer); if (st.dirty && !st.conflict) await save(); }
   function showConflict() {
@@ -157,6 +198,7 @@
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-cloud]'); if (!b) return;
     API.notice('');
+    if (b.dataset.cloud === 'resync') { st.sync.fails = 0; st.sync.stuck = 0; await sb.rpc('mq_sync_retry'); drainSync(); }
     if (b.dataset.cloud === 'reload') { st.dirty = false; st.conflict = false; await loadPlan(); }
     if (b.dataset.cloud === 'force') { st.conflict = false; await save(true); }
   });
@@ -187,6 +229,7 @@
     st.session = session;
     if (!session) {
       st.profile = null; st.version = null; st.dirty = false; st.conflict = false; window.PlanCloudRPC = null;
+      clearTimeout(st.sync.timer); Object.assign(st.sync, { again: false, left: 0, stuck: 0, fails: 0 });
       if (st.channel) { sb.removeChannel(st.channel); st.channel = null; }
       if (API.fromCloudCache() || document.body.classList.contains('cloud')) { dropCache(); location.reload(); return; }
       API.setReadOnly(false); renderAccount(); API.refreshStatus(); return;
@@ -203,6 +246,7 @@
     API.setReadOnly(!isAdmin());
     await loadPlan(true);
     subscribe();
+    drainSync();
   }
   API.onChange(schedule);
   sb.auth.onAuthStateChange((evt, session) => {
