@@ -200,6 +200,10 @@ begin
       when x->>'modelKey' = k and x->>'name' = 'MQ-GE-GS_01' then x || '{"model":"M17"}'
       when x->>'modelKey' = m18->>'src' and x->>'name' = 'MQ-BA-RAT_01' then x || '{"model":"M18"}' else x end order by o), '[]')
       from jsonb_array_elements(plan->'projects') with ordinality q(x, o)));
+  -- «Armado de puerta» (T120): la planilla indica 2 personas y los modelos tenían 1. Los personalizados no se tocan.
+  plan := jsonb_set(plan, '{models}', (select jsonb_agg(case when split_part(coalesce(m->>'src', ''), '|', 1) = 'Personalizado' and not m ? 'base' then m
+    else jsonb_set(m, '{tasks}', (select jsonb_agg(case when t->>'id' = 'T120' and t->>'src' like 'listado-%' and (t->>'cmax')::numeric = 1 then t || '{"cmax":2}' else t end order by i)
+      from jsonb_array_elements(m->'tasks') with ordinality u(t, i))) end order by o) from jsonb_array_elements(plan->'models') with ordinality q(m, o)));
   update public.planner_plans set data = plan where id = 'principal' returning data into plan;
 
   -- la planilla renombró esta tarea después de crear el proyecto de Barrick
