@@ -58,5 +58,7 @@ begin
       when private.mq_nk(x->>'label') = 'soldado de bisagras p puerta' then x || '{"tid":"T138"}' else x end order by o)
       from jsonb_array_elements(p.data->'flow'->'nodes') with ordinality q(x, o)))
    where p.deleted_at is null and p.data->>'name' = 'MQ-BA-RAT_01' and p.data->>'status' = 'Pausado';
+  -- anota todos los formatos y proyectos; se procesan después, de a un paso (public.mq_sync_step)
+  perform private.mq_plan_to_procesos((select data from public.planner_plans where id = 'principal'), true);
   perform set_config('mq.sync', '', true);
 end $do$;

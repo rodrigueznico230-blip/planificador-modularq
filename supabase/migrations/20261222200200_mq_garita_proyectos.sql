@@ -1,10 +1,10 @@
--- Fase C2 · Lleva los modelos nuevos a los formatos y proyectos de Procesos.
+-- Fase C2 · Último paso, con la cola de sincronización ya vacía.
 -- MQ-GE-GS_01 toma la secuencia de la Garita estándar en lugar de los tiempos genéricos.
 do $do$
-declare plan jsonb; fm jsonb; k text := 'Otros módulos|Módulo Garita de Seguridad';
+declare fm jsonb; k text := 'Otros módulos|Módulo Garita de Seguridad';
 begin
-  select data into plan from public.planner_plans where id = 'principal' for update;
-  perform private.mq_plan_to_procesos(plan, true);
+  -- los formatos ya tienen que estar publicados: la cola se procesa de a un paso, nunca dentro de esta migración
+  if exists (select 1 from private.mq_sync_queue) then raise exception 'Todavía hay pasos de sincronización pendientes'; end if;
 
   -- MQ-GE-GS_01 (sin avance): secuencia y cronograma de la Garita estándar, como un proyecto recién creado
   select data->'formats'->k into fm from public.settings where key = 'shared';

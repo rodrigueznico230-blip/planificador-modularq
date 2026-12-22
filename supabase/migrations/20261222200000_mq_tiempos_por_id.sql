@@ -65,24 +65,6 @@ revoke all on function private.mq_is_std(jsonb), private.mq_st_phase(text), priv
 -- la carga diaria corre con los permisos de quien la consulta
 grant execute on function private.mq_is_std(jsonb), private.mq_st_phase(text), private.mq_find_task(jsonb, jsonb) to authenticated;
 
--- Mismo resultado que antes, sin normalizar todo el equipo por cada asignación (era buena parte del costo de sincronizar)
-create or replace function private.mq_person(plan jsonb, wid text, names text[])
-returns text language plpgsql stable set search_path to '' as $$
-declare w jsonb; nm text; c text; k text;
-begin
-  select x into w from jsonb_array_elements(plan->'workers') x where x->>'id' = wid limit 1;
-  if w is null then return null; end if;
-  nm := btrim(regexp_replace(w->>'name', '\s*\(.*\)\s*$', ''));
-  foreach c in array coalesce(names, '{}') loop
-    if split_part(c, ' · ', 1) = nm then return c; end if;
-  end loop;
-  k := private.mq_nk(nm);
-  foreach c in array coalesce(names, '{}') loop
-    if private.mq_nk(split_part(c, ' · ', 1)) = k then return c; end if;
-  end loop;
-  return nm;
-end $$;
-
 -- Parches sobre las funciones vigentes: si un fragmento no aparece exactamente una vez, no se cambia nada.
 do $do$
 declare r record; s text; f text := '';
@@ -126,8 +108,8 @@ begin
            select 1 from jsonb_array_elements(coalesce(m->''tasks'', ''[]'')) t where private.mq_nk(t->>''name'') = private.mq_nk(n->>''label''))',
    'private.mq_find_task(m, n) is not null'),
   -- los pausados también reciben los tiempos, para que al activarlos estén al día; sus etapas no se recalculan
-  ('private.mq_plan_to_procesos(jsonb,boolean)', 'and pj.data->>''status'' = ''Activo'' loop', 'and pj.data->>''status'' in (''Activo'', ''Pausado'') loop'),
-  ('private.mq_plan_to_procesos(jsonb,boolean)',
+  ('private.mq_sync_project(jsonb,jsonb,jsonb,jsonb,text[])', 'and pj.data->>''status'' = ''Activo'' loop', 'and pj.data->>''status'' in (''Activo'', ''Pausado'') loop'),
+  ('private.mq_sync_project(jsonb,jsonb,jsonb,jsonb,text[])',
    'nf := jsonb_set(nf, ''{phaseInfo}'', private.mq_phase_cycles(nf, 450, private.mq_fmods((p.data->>''tipo'') || ''|'' || (p.data->>''modelo''))));',
    'if p.data->>''status'' = ''Activo'' then nf := jsonb_set(nf, ''{phaseInfo}'', private.mq_phase_cycles(nf, 450, private.mq_fmods((p.data->>''tipo'') || ''|'' || (p.data->>''modelo'')))); end if;'),
   ('public.mq_plan_carga(date,integer)',
