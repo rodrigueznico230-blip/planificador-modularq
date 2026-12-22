@@ -256,6 +256,7 @@ views.resumen = () => {
   // tabla de proyectos
   const lastDay = Math.max(R.lastDay, ...live.map(p => R.cal.dayOfSlot(Math.max(0, p.dueSlot - 1)).i)) + 1;
   const rows = R.projects.map((p, i) => {
+    if (p.estado) return ''; // pausados, finalizados y borrados: se listan en Proyectos
     if (p.excluded || !p.units.length) {
       return `<tr class="border-t border-line-2"><td class="py-3 pl-5 pr-3"><div class="flex items-center gap-2">${swatch(i)}<span class="font-medium">${esc(p.name)}</span></div></td><td class="px-3 text-ink-2">${esc(p.modelName)} × ${p.qty}</td><td colspan="5" class="px-3 text-sm text-ink-2">${esc(p.reason || 'Sin unidades')}</td><td class="px-3 pr-5">${pill('excl')}</td></tr>`;
     }
@@ -285,7 +286,7 @@ views.resumen = () => {
   // alertas
   const alerts = [];
   R.errors.forEach(e => alerts.push(['bad', e]));
-  S.projects.forEach(p => { const iss = dateIssues(p); Object.values(iss).forEach(m => alerts.push([iss.due === m ? 'bad' : 'warn', `<b>${esc(p.name)}</b>: ${esc(m)} <a href="#proyectos" class="font-medium text-accent hover:underline">Corregir</a>`])); });
+  S.projects.filter(p => !offProgram(p)).forEach(p => { const iss = dateIssues(p); Object.values(iss).forEach(m => alerts.push([iss.due === m ? 'bad' : 'warn', `<b>${esc(p.name)}</b>: ${esc(m)} <a href="#proyectos" class="font-medium text-accent hover:underline">Corregir</a>`])); });
   S.models.forEach(m => { const n = modelMissing(m); const used = S.projects.filter(p => p.model === m.id).length; if (n && used) alerts.push(['warn', `<b>${esc(m.name)}</b>: ${n} de ${m.tasks.length} tareas no tienen tiempo cargado, así que ${used === 1 ? 'su proyecto figura' : 'sus ' + used + ' proyectos figuran'} más ${used === 1 ? 'corto' : 'cortos'} de lo real. <a href="#modelos" class="font-medium text-accent hover:underline">Cargar tiempos</a>`]); });
   late.forEach(p => alerts.push(['bad', `<b>${esc(p.name)}</b> termina el ${fmt(endMs(p.end))}, ${-p.slackDays} día(s) hábil(es) después del compromiso. Probá subir su prioridad, adelantar la liberación o sumar operarios en ${esc(R.bottleneck.name)}.`]));
   risk.forEach(p => alerts.push(['warn', `<b>${esc(p.name)}</b> llega con ${p.slackDays} día(s) hábil(es) de margen. Cualquier demora en planta lo atrasa.`]));
@@ -582,27 +583,43 @@ views.equilibrado = () => {
 function niceStep(v) { const p = Math.pow(10, Math.floor(Math.log10(v || 1))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
 
 /* ---------- Datos: proyectos ---------- */
+const PROCESOS_URL = 'https://modularq-procesos.vercel.app';
+const fromProcesos = p => !!p.src; // proyecto dado de alta en Procesos: nombre, estado, cantidad, fechas y prioridad vienen de allá
+const offProgram = p => !!p.estado && p.estado !== 'Activo';
 views.proyectos = () => {
   const res = new Map(R.projects.map(p => [p.id, p]));
+  const cloud = document.body.classList.contains('cloud');
+  const ro = (html, title) => `<span class="block px-2 py-1.5 text-sm" title="${title || 'Se edita en Procesos'}">${html}</span>`;
+  const date = iso => (iso ? fmt(isoMs(iso)) : '—');
+  const crewsCell = (p, i) => S.crews.length ? `<div class="flex flex-wrap gap-1">${S.crews.map(c => { const on = (p.crews || []).includes(c.id); const lot = on && (p.crews || []).length > 1 ? (p.crews || []).indexOf(c.id) + 1 : 0; return `<button data-act="toggle-pcrew" data-i="${i}" data-c="${esc(c.id)}" aria-pressed="${on}" class="chip-toggle rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-2 hover:border-ink-3 transition-colors" title="${on ? 'Quitar' : 'Asignar'} ${esc(c.name)}">${esc(c.name)}${lot ? ` <span class="opacity-70">L${lot}</span>` : ''}</button>`; }).join('')}</div>` : '<a href="#cuadrillas" class="text-xs text-accent hover:underline">Crear cuadrillas</a>';
   const rows = S.projects.map((p, i) => {
-    const r = res.get(p.id);
+    if (offProgram(p)) return '';
+    const r = res.get(p.id), src = fromProcesos(p);
     const end = r && !r.excluded && r.units.length ? fmt(endMs(r.end)) : '—';
+    const noModel = !S.models.some(m => m.id === p.model);
+    const model = `<label class="sr-only" for="p${i}m">Modelo</label><select id="p${i}m" class="fld ${noModel ? 'invalid' : ''}" data-path="projects.${i}.model" data-rerender ${noModel ? `aria-invalid="true" aria-describedby="p${i}m-msg"` : ''}>${noModel ? '<option value="" selected>Elegí un modelo…</option>' : ''}${modelOptions(p.model)}</select>${noModel ? `<p id="p${i}m-msg" class="field-msg">Sin modelo no entra en el programa.</p>` : ''}`;
     return `<tr class="border-t border-line-2 align-middle">
       <td class="pl-4 pr-2 py-2">${swatch(i, 'w-3 h-3')}</td>
-      <td class="px-2 min-w-56"><label class="sr-only" for="p${i}n">Nombre</label><input id="p${i}n" class="fld bare font-medium" value="${esc(p.name)}" data-path="projects.${i}.name"></td>
-      <td class="px-2 w-40"><label class="sr-only" for="p${i}k">Código</label><input id="p${i}k" class="fld bare num" value="${esc(p.code || '')}" data-path="projects.${i}.code" placeholder="MQ-XX-XXX_01" title="Código del proyecto. Se usa para numerar los módulos en las hojas diarias (MQ-SI-SAN_01 → MOD-SI-SAN_01, _02…)"></td>
+      <td class="px-2 min-w-56">${src ? `<span class="block px-2 py-1.5"><span class="font-medium">${esc(p.name)}</span><span class="block text-xs text-ink-3">Desde Procesos</span></span>` : `<label class="sr-only" for="p${i}n">Nombre</label><input id="p${i}n" class="fld bare font-medium" value="${esc(p.name)}" data-path="projects.${i}.name">`}</td>
+      <td class="px-2 min-w-40"><label class="sr-only" for="p${i}k">Código</label><input id="p${i}k" class="fld bare num" value="${esc(p.code || '')}" data-path="projects.${i}.code" placeholder="MQ-XX-XXX_01" title="Código del proyecto. Se usa para numerar los módulos en las hojas diarias (MQ-SI-SAN_01 → MOD-SI-SAN_01, _02…)"></td>
       <td class="px-2 min-w-36"><label class="sr-only" for="p${i}c">Cliente</label><input id="p${i}c" class="fld bare" value="${esc(p.client || '')}" data-path="projects.${i}.client" placeholder="Cliente"></td>
-      <td class="px-2 min-w-56"><label class="sr-only" for="p${i}m">Modelo</label><select id="p${i}m" class="fld" data-path="projects.${i}.model" data-rerender>${modelOptions(p.model)}</select></td>
-      <td class="px-2 w-24"><label class="sr-only" for="p${i}q">Cantidad</label><input id="p${i}q" class="fld num" type="number" min="0" step="1" value="${p.qty}" data-path="projects.${i}.qty" data-type="int"></td>
-      <td class="px-2 w-40 align-top pt-2"><label class="sr-only" for="p${i}r">Liberación</label><input id="p${i}r" class="fld" type="date" value="${esc(p.release)}" data-path="projects.${i}.release" aria-describedby="p${i}r-msg"><p id="p${i}r-msg" class="field-msg"></p></td>
-      <td class="px-2 w-40 align-top pt-2"><label class="sr-only" for="p${i}d">Compromiso</label><input id="p${i}d" class="fld" type="date" value="${esc(p.due)}" data-path="projects.${i}.due" aria-describedby="p${i}d-msg"><p id="p${i}d-msg" class="field-msg"></p></td>
-      <td class="px-2 w-28"><label class="sr-only" for="p${i}p">Prioridad</label><select id="p${i}p" class="fld" data-path="projects.${i}.prio" data-type="int">${[1, 2, 3].map(v => `<option value="${v}" ${+p.prio === v ? 'selected' : ''}>${PRIO[v]}</option>`).join('')}</select></td>
-      <td class="px-2 min-w-40">${S.crews.length ? `<div class="flex flex-wrap gap-1">${S.crews.map(c => { const on = (p.crews || []).includes(c.id); const lot = on && (p.crews || []).length > 1 ? (p.crews || []).indexOf(c.id) + 1 : 0; return `<button data-act="toggle-pcrew" data-i="${i}" data-c="${esc(c.id)}" aria-pressed="${on}" class="chip-toggle rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-2 hover:border-ink-3 transition-colors" title="${on ? 'Quitar' : 'Asignar'} ${esc(c.name)}">${esc(c.name)}${lot ? ` <span class="opacity-70">L${lot}</span>` : ''}</button>`; }).join('')}</div>` : '<a href="#cuadrillas" class="text-xs text-accent hover:underline">Crear cuadrillas</a>'}</td>
+      <td class="px-2 min-w-56">${model}</td>
+      <td class="px-2 w-24">${src ? ro(`<span class="num block text-right">${p.qty}</span>`) : `<label class="sr-only" for="p${i}q">Cantidad</label><input id="p${i}q" class="fld num" type="number" min="0" step="1" value="${p.qty}" data-path="projects.${i}.qty" data-type="int">`}</td>
+      <td class="px-2 w-40 ${src ? 'whitespace-nowrap' : 'align-top pt-2'}">${src ? ro(date(p.release)) : `<label class="sr-only" for="p${i}r">Liberación</label><input id="p${i}r" class="fld" type="date" value="${esc(p.release)}" data-path="projects.${i}.release" aria-describedby="p${i}r-msg"><p id="p${i}r-msg" class="field-msg"></p>`}</td>
+      <td class="px-2 w-40 ${src ? 'whitespace-nowrap' : 'align-top pt-2'}">${src ? ro(date(p.due)) : `<label class="sr-only" for="p${i}d">Compromiso</label><input id="p${i}d" class="fld" type="date" value="${esc(p.due)}" data-path="projects.${i}.due" aria-describedby="p${i}d-msg"><p id="p${i}d-msg" class="field-msg"></p>`}</td>
+      <td class="px-2 w-28">${src ? ro(PRIO[p.prio] || PRIO[2]) : `<label class="sr-only" for="p${i}p">Prioridad</label><select id="p${i}p" class="fld" data-path="projects.${i}.prio" data-type="int">${[1, 2, 3].map(v => `<option value="${v}" ${+p.prio === v ? 'selected' : ''}>${PRIO[v]}</option>`).join('')}</select>`}</td>
+      <td class="px-2 min-w-40">${crewsCell(p, i)}</td>
       <td class="px-2 whitespace-nowrap text-ink-2 text-sm"><span data-result="p:${esc(p.id)}" class="rounded px-1 -mx-1">${end}</span></td>
-      <td class="pl-2 pr-4 text-right">${delBtn('del-project', i, 'Eliminar ' + p.name)}</td></tr>`;
+      <td class="pl-2 pr-4 text-right">${src ? '' : delBtn('del-project', i, 'Eliminar ' + p.name)}</td></tr>`;
   }).join('');
-  return pageHead('Proyectos', 'Cada proyecto fabrica una cantidad de unidades de un modelo. La liberación es el primer día en que puede entrar a planta; el compromiso es la fecha de entrega pactada. Ante conflictos se atiende primero la prioridad más alta y luego el compromiso más cercano.', btn(plus + 'Agregar proyecto', 'add-project', true))
-    + card(`<div class="scroll-x"><table class="w-full text-sm"><thead><tr class="text-left text-xs text-ink-3"><th class="pl-4 pr-2 py-3"></th><th class="px-2 font-medium">Proyecto</th><th class="px-2 font-medium">Código</th><th class="px-2 font-medium">Cliente</th><th class="px-2 font-medium">Modelo</th><th class="px-2 font-medium text-right">Cantidad</th><th class="px-2 font-medium">Liberación</th><th class="px-2 font-medium">Compromiso</th><th class="px-2 font-medium">Prioridad</th><th class="px-2 font-medium" title="Con más de una cuadrilla el proyecto se divide en lotes consecutivos (L1, L2…)">Cuadrillas</th><th class="px-2 font-medium">Fin estimado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="12" class="px-5 py-8 text-center text-ink-2">No hay proyectos. Agregá el primero con el botón de arriba.</td></tr>'}</tbody></table></div>`);
+  const off = S.projects.map((p, i) => offProgram(p) ? { p, i } : null).filter(Boolean);
+  const tone = { Pausado: 'bg-warn-soft text-warn', Finalizado: 'bg-ok-soft text-ok', Borrado: 'bg-surface-2 text-ink-3' };
+  const offCard = off.length ? `<details id="offProgram" class="mt-6 rounded-lg border border-line bg-surface" ${($('#offProgram') || {}).open ? 'open' : ''}><summary class="cursor-pointer px-5 py-3 text-sm font-medium">Fuera del programa <span class="text-ink-3 font-normal">· ${off.length} ${off.length === 1 ? 'proyecto que no ocupa' : 'proyectos que no ocupan'} carga</span></summary>
+    <ul>${off.map(({ p, i }) => `<li class="flex items-center gap-3 border-t border-line-2 px-5 py-2 text-sm"><span class="min-w-0"><span class="block truncate font-medium">${esc(p.name)}</span><span class="block text-xs text-ink-3">${p.qty} ${+p.qty === 1 ? 'módulo' : 'módulos'} · entrega ${date(p.due)}</span></span><span class="ml-auto flex-none rounded-full px-2 py-0.5 text-xs font-medium ${tone[p.estado] || tone.Borrado}">${esc(p.estado)}</span><span class="flex-none w-7">${p.estado === 'Pausado' ? '' : delBtn('del-project', i, 'Quitar ' + p.name + ' del Planificador')}</span></li>`).join('')}</ul>
+    <p class="border-t border-line-2 px-5 py-3 text-xs text-ink-3">El estado se cambia en Procesos. Al reactivar un proyecto, vuelve solo al programa con su modelo y sus cuadrillas.</p></details>` : '';
+  const action = cloud ? `<a href="${PROCESOS_URL}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink hover:bg-accent-hover transition-colors duration-150">Crear en Procesos<span class="sr-only"> (se abre en otra pestaña)</span></a>` : btn(plus + 'Agregar proyecto', 'add-project', true);
+  return pageHead('Proyectos', cloud ? 'Los proyectos se crean una sola vez en Procesos y llegan acá solos, con sus módulos, fechas, prioridad y estado. En esta pantalla se eligen el modelo de fabricación y las cuadrillas. Primero se atiende la prioridad más alta y luego el compromiso más cercano.' : 'Cada proyecto fabrica una cantidad de unidades de un modelo. La liberación es el primer día en que puede entrar a planta; el compromiso es la fecha de entrega pactada. Ante conflictos se atiende primero la prioridad más alta y luego el compromiso más cercano.', action)
+    + card(`<div class="scroll-x relative"><table class="w-full text-sm"><thead><tr class="text-left text-xs text-ink-3"><th class="pl-4 pr-2 py-3"></th><th class="px-2 font-medium">Proyecto</th><th class="px-2 font-medium">Código</th><th class="px-2 font-medium">Cliente</th><th class="px-2 font-medium">Modelo</th><th class="px-2 font-medium text-right">Cantidad</th><th class="px-2 font-medium">Liberación</th><th class="px-2 font-medium">Compromiso</th><th class="px-2 font-medium">Prioridad</th><th class="px-2 font-medium" title="Con más de una cuadrilla el proyecto se divide en lotes consecutivos (L1, L2…)">Cuadrillas</th><th class="px-2 font-medium">Fin estimado</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="12" class="px-5 py-8 text-center text-ink-2">${cloud ? 'No hay proyectos activos. Creá el primero en Procesos.' : 'No hay proyectos. Agregá el primero con el botón de arriba.'}</td></tr>`}</tbody></table></div>`) + offCard;
 };
 
 /* ---------- Datos: modelos ---------- */

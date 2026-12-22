@@ -108,3 +108,19 @@ test('las tareas de apoyo las hace un operario designado o cualquiera de la plan
   assert.deepEqual(ids(byTpl(work[1])), ['W2', outsider.id].sort());
   assert.equal(byTpl(work[2]).fixed, null);
 });
+
+test('los proyectos que no están activos en Procesos no ocupan carga', () => {
+  const s = withTimes();
+  const base = E.schedule(s).projects.filter(p => !p.excluded).length;
+  assert.ok(base >= 2);
+  ['Finalizado', 'Pausado', 'Borrado'].forEach(estado => {
+    s.projects[0].estado = estado;
+    const r = E.schedule(s);
+    assert.equal(r.projects[0].excluded, true);
+    assert.equal(r.projects[0].units.length, 0);
+    assert.equal(r.projects.filter(p => !p.excluded).length, base - 1);
+    assert.deepEqual(r.errors, []);
+  });
+  s.projects[0].estado = 'Activo';
+  assert.equal(E.schedule(s).projects.filter(p => !p.excluded).length, base);
+});

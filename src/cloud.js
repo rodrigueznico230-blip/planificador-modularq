@@ -147,6 +147,8 @@
     st.version = data[0].version; st.dirty = false; st.conflict = false; st.lastSaved = new Date();
     writeCache(st.version, plan);
     API.refreshStatus();
+    // al reemplazar la versión de la nube, la base repone los datos que mandan desde Procesos: se vuelve a leer
+    if (force === true) { dropCache(); await loadPlan(true); }
   }
   async function flush() { clearTimeout(st.timer); if (st.dirty && !st.conflict) await save(); }
   function showConflict() {

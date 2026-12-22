@@ -161,6 +161,8 @@
       };
       pr.crews = (p.crews || []).filter(id => crews[id]);
       projects.push(pr);
+      // Proyectos que vienen de Procesos: solo se programan los activos
+      if (p.estado && p.estado !== 'Activo') { pr.excluded = true; pr.estado = p.estado; pr.reason = `${p.estado} en Procesos: no ocupa carga.`; return; }
       if (!m) { pr.excluded = true; pr.reason = 'El proyecto no tiene un modelo válido.'; errors.push(`${p.name}: elegí un modelo.`); return; }
       if (!pr.qty) { pr.excluded = true; pr.reason = 'Cantidad en cero.'; return; }
       const mErr = validateModel(m);
