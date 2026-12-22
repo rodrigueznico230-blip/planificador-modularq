@@ -1,7 +1,8 @@
 -- Fase C2 · Garita estándar (M17) sin divisiones, sanitaria, jaula de aire ni muebles, y modelo nuevo de refugio solar (M18).
--- Guarda antes un respaldo. Los formatos y proyectos se actualizan en la migración siguiente.
+-- Guarda antes un respaldo nuevo (si ya hay uno con ese nombre, falla y no cambia nada). Los formatos y proyectos
+-- quedan anotados en la cola de sincronización y se actualizan de a un paso.
 do $do$
-declare plan jsonb; m17 jsonb; m18 jsonb; tasks jsonb; k text := 'Otros módulos|Módulo Garita de Seguridad';
+declare hoy text := to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM-DD'); plan jsonb; m17 jsonb; m18 jsonb; tasks jsonb; k text := 'Otros módulos|Módulo Garita de Seguridad';
   rm text[] := array['T146','T149','T154','T155','T266','T156','T157', 'T205','T206','T207','T208','T209','T210','T211', 'T221','T222', 'T212'];
 begin
   select data into plan from public.planner_plans where id = 'principal' for update;
@@ -10,12 +11,11 @@ begin
   if m17 is null then raise exception 'No está el modelo M17 · Garita'; end if;
   if exists (select 1 from jsonb_array_elements(plan->'models') x where x->>'id' = 'M18') then raise exception 'El código M18 ya está en uso'; end if;
 
-  insert into public.planner_plans (id, name, data) values ('respaldo-antes-c2-2026-12-22', 'Respaldo antes de la fase C2', plan) on conflict (id) do nothing;
+  insert into public.planner_plans (id, name, data) values ('respaldo-antes-garitas-' || hoy, 'Respaldo antes de la fase C2', plan);
   insert into public.planner_plans (id, name, data)
-    select 'respaldo-procesos-c2-2026-12-22', 'Respaldo de Procesos antes de la fase C2 (formatos y proyectos)',
+    select 'respaldo-procesos-antes-garitas-' || hoy, 'Respaldo de Procesos antes de la fase C2 (formatos y proyectos)',
       jsonb_build_object('shared', (select data from public.settings where key = 'shared'),
-        'projects', (select jsonb_object_agg(id, data) from public.projects where deleted_at is null and data->>'status' in ('Activo', 'Pausado')))
-    on conflict (id) do nothing;
+        'projects', (select jsonb_object_agg(id, data) from public.projects where deleted_at is null and data->>'status' in ('Activo', 'Pausado')));
   perform set_config('mq.sync', '1', true);
 
   -- M17: se quitan 17 tareas y se reconectan las que dependían de ellas
