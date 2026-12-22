@@ -12,6 +12,7 @@ begin
    where p.deleted_at is null and p.data->>'name' = 'MQ-GE-GS_01' and p.data->>'status' = 'Activo'
      and not exists (select 1 from public.progress g where g.project_id = p.id)
      and not exists (select 1 from jsonb_array_elements(p.data->'flow'->'nodes') x where (x->>'done')::boolean);
-  if not found then raise exception 'MQ-GE-GS_01 no está o ya tiene avance: revisar antes de reemplazar su secuencia'; end if;
+  if not found and not exists (select 1 from public.projects p where p.deleted_at is null and p.data->>'name' = 'MQ-GE-GS_01'
+      and p.data->'flow'->'nodes'->1->>'id' = fm->'flow'->'nodes'->1->>'id') then raise exception 'MQ-GE-GS_01 no está o ya tiene avance: revisar antes de reemplazar su secuencia'; end if;
   perform set_config('mq.sync', '', true);
 end $do$;

@@ -25,6 +25,10 @@ begin
     select x into r from jsonb_array_elements(m->'tasks') x where x->>'id' = n->>'tid' and private.mq_is_std(x) limit 1;
     if r is not null then return r; end if;
   end if;
+  -- primero el nombre idéntico, que casi no cuesta; normalizar todos los nombres solo si no aparece
+  select x into r from jsonb_array_elements(m->'tasks') with ordinality q(x, o) where x->>'name' = n->>'label'
+   order by (private.mq_is_std(x) and private.mq_st_phase(x->>'station') = private.mq_phname(n->>'phase')) desc nulls last, o limit 1;
+  if r is not null then return r; end if;
   k := private.mq_nk(n->>'label');
   select x into r from jsonb_array_elements(m->'tasks') with ordinality q(x, o) where private.mq_nk(x->>'name') = k
    order by (private.mq_is_std(x) and private.mq_st_phase(x->>'station') = private.mq_phname(n->>'phase')) desc nulls last, o limit 1;
@@ -40,6 +44,10 @@ begin
     select x into r from jsonb_array_elements(nodes) x where x->>'tid' = t->>'id' and x->>'type' in ('task', 'decision') limit 1;
     if r is not null then return r; end if;
   end if;
+  select x into r from jsonb_array_elements(nodes) with ordinality q(x, o)
+   where x->>'type' in ('task', 'decision') and x->>'label' = t->>'name' and (not std or coalesce(x->>'tid', '') = '')
+   order by (std and private.mq_st_phase(t->>'station') = private.mq_phname(x->>'phase')) desc nulls last, o limit 1;
+  if r is not null then return r; end if;
   k := private.mq_nk(t->>'name');
   select x into r from jsonb_array_elements(nodes) with ordinality q(x, o)
    where x->>'type' in ('task', 'decision') and private.mq_nk(x->>'label') = k and (not std or coalesce(x->>'tid', '') = '')
@@ -56,6 +64,24 @@ revoke all on function private.mq_is_std(jsonb), private.mq_st_phase(text), priv
   private.mq_find_node(jsonb, jsonb), private.mq_set_tid(jsonb, jsonb) from public;
 -- la carga diaria corre con los permisos de quien la consulta
 grant execute on function private.mq_is_std(jsonb), private.mq_st_phase(text), private.mq_find_task(jsonb, jsonb) to authenticated;
+
+-- Mismo resultado que antes, sin normalizar todo el equipo por cada asignación (era buena parte del costo de sincronizar)
+create or replace function private.mq_person(plan jsonb, wid text, names text[])
+returns text language plpgsql stable set search_path to '' as $$
+declare w jsonb; nm text; c text; k text;
+begin
+  select x into w from jsonb_array_elements(plan->'workers') x where x->>'id' = wid limit 1;
+  if w is null then return null; end if;
+  nm := btrim(regexp_replace(w->>'name', '\s*\(.*\)\s*$', ''));
+  foreach c in array coalesce(names, '{}') loop
+    if split_part(c, ' · ', 1) = nm then return c; end if;
+  end loop;
+  k := private.mq_nk(nm);
+  foreach c in array coalesce(names, '{}') loop
+    if private.mq_nk(split_part(c, ' · ', 1)) = k then return c; end if;
+  end loop;
+  return nm;
+end $$;
 
 -- Parches sobre las funciones vigentes: si un fragmento no aparece exactamente una vez, no se cambia nada.
 do $do$
